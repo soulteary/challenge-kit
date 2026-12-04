@@ -102,6 +102,30 @@ type Manager struct {
 // -- is tolerated rather than dereferenced: every operation then fails closed
 // with an error instead of panicking.
 func NewManager(redisClient RedisClient, config Config) *Manager {
+	config = withChallengeDefaults(config)
+
+	// Normalise a typed nil (an unassigned *redis.Client field, say) to an
+	// untyped one, so the nil checks guarding the direct client calls below
+	// are a plain comparison rather than a reflect call per command.
+	if isNilClient(redisClient) {
+		redisClient = nil
+	}
+
+	// Create store instances with appropriate prefixes
+	challengeCache := newRedisStore(redisClient, config.ChallengeKeyPrefix)
+	lockCache := newRedisStore(redisClient, config.LockKeyPrefix)
+
+	return &Manager{
+		client:       redisClient,
+		cache:        challengeCache,
+		lockCache:    lockCache,
+		config:       config,
+		argon2Hasher: passwd.NewArgon2Hasher(),
+		verifySlots:  make(chan struct{}, config.MaxConcurrentVerifications),
+	}
+}
+
+func withChallengeDefaults(config Config) Config {
 	if config.ChallengeKeyPrefix == "" {
 		config.ChallengeKeyPrefix = "otp:ch:"
 	}
@@ -147,25 +171,7 @@ func NewManager(redisClient RedisClient, config Config) *Manager {
 		config.MaxConcurrentVerifications = DefaultMaxConcurrentVerifications
 	}
 
-	// Normalise a typed nil (an unassigned *redis.Client field, say) to an
-	// untyped one, so the nil checks guarding the direct client calls below
-	// are a plain comparison rather than a reflect call per command.
-	if isNilClient(redisClient) {
-		redisClient = nil
-	}
-
-	// Create store instances with appropriate prefixes
-	challengeCache := newRedisStore(redisClient, config.ChallengeKeyPrefix)
-	lockCache := newRedisStore(redisClient, config.LockKeyPrefix)
-
-	return &Manager{
-		client:       redisClient,
-		cache:        challengeCache,
-		lockCache:    lockCache,
-		config:       config,
-		argon2Hasher: passwd.NewArgon2Hasher(),
-		verifySlots:  make(chan struct{}, config.MaxConcurrentVerifications),
-	}
+	return config
 }
 
 // Create creates a new challenge and stores it in Redis
@@ -373,6 +379,10 @@ func (m *Manager) verifyLocked(ctx context.Context, challengeID, code string, op
 		return m.recordIncorrectCode(ctx, challengeID, snapshot, &challenge)
 	}
 
+	return m.consumeVerifiedChallenge(ctx, challengeID, snapshot, &challenge)
+}
+
+func (m *Manager) consumeVerifiedChallenge(ctx context.Context, challengeID, snapshot string, challenge *Challenge) (*VerifyResult, error) {
 	// Success: consume the challenge (one-time use). The delete MUST succeed
 	// before we report OK, otherwise a second correct request could also
 	// succeed. Fail closed if the delete fails.
@@ -383,7 +393,7 @@ func (m *Manager) verifyLocked(ctx context.Context, challengeID, code string, op
 		return verificationMutationFailure(err)
 	}
 
-	return &VerifyResult{OK: true, Challenge: &challenge}, nil
+	return &VerifyResult{OK: true, Challenge: challenge}, nil
 }
 
 // undecidedCodeResult maps a verifyCode error to a result. In both cases
