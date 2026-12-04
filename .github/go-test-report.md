@@ -4,8 +4,8 @@
 
 | Metric | Value |
 | --- | --- |
-| Total | 133 |
-| Passed | 131 |
+| Total | 136 |
+| Passed | 134 |
 | Failed | 0 |
 | Skipped | 2 |
 | Coverage | 94.13% |
@@ -15,4 +15,4 @@
 
 | Package | Status | Tests | Failed | Coverage |
 | --- | --- | --- | --- | --- |
-| . | pass | 133 | 0 | 94.13% |
+| . | pass | 136 | 0 | 94.13% |
