@@ -1,11 +1,11 @@
 # Go Report Card
 
-**Grade: A+** (97.2%)
+**Grade: A+** (97.6%)
 
 | Metric | Value |
 | ------ | ----- |
 | Files | 25 |
-| Issues | 6 |
+| Issues | 5 |
 
 ## Checks
 
@@ -13,7 +13,7 @@
 | ----- | ----- |
 | gofmt | 100% |
 | go_vet | 100% |
-| gocyclo | 76% |
+| gocyclo | 80% |
 | ineffassign | 100% |
 | license | 100% |
 | misspell | 100% |
@@ -29,9 +29,6 @@
 - `activation_test.go`
   - Line 24: cyclomatic complexity 20 for function TestStrictChallengesRequireActivationAndPreserveLifetime
   - Line 77: cyclomatic complexity 18 for function TestStrictCompatibilityAndNamespaces
-- `manager.go`
-  - Line 324: cyclomatic complexity 17 for function (*Manager).verifyLocked
-  - Line 104: cyclomatic complexity 16 for function NewManager
 - `hasher_rotation_test.go`
   - Line 94: cyclomatic complexity 17 for function TestNewHMACCodeHasherWithPrevious_Keys
 - `manager_test.go`
