@@ -1635,22 +1635,27 @@ func TestManager_Create_Verify_VariousExpiryTimes(t *testing.T) {
 		beforeVerify := time.Now()
 		result, err := manager.Verify(ctx, challenge.ID, code, req.ClientIP)
 		afterVerify := time.Now()
-		accepted := err == nil && result != nil && result.OK
-		expired := err != nil && result != nil && !result.OK && result.Reason == ReasonExpired
-		switch {
-		case !afterVerify.After(challenge.ExpiresAt):
-			if !accepted {
-				t.Errorf("Verify() with expiry %v returned before the expiry and did not accept the code: %+v, %v", expiry, result, err)
-			}
-		case beforeVerify.After(challenge.ExpiresAt):
-			if !expired {
-				t.Errorf("Verify() with expiry %v began after the expiry and did not report it: %+v, %v", expiry, result, err)
-			}
-			t.Logf("expiry %v: the machine took %v from Create to Verify; the expired answer was checked instead of the accepted one", expiry, beforeVerify.Sub(beforeCreate))
-		default:
-			if !accepted && !expired {
-				t.Errorf("Verify() with expiry %v: %+v, %v; want the code accepted or the challenge reported as expired", expiry, result, err)
-			}
+		assertExpiryResult(t, expiry, challenge.ExpiresAt, beforeVerify, afterVerify, beforeVerify.Sub(beforeCreate), result, err)
+	}
+}
+
+func assertExpiryResult(t *testing.T, expiry time.Duration, expiresAt, beforeVerify, afterVerify time.Time, elapsedSinceCreate time.Duration, result *VerifyResult, err error) {
+	t.Helper()
+	accepted := err == nil && result != nil && result.OK
+	expired := err != nil && result != nil && !result.OK && result.Reason == ReasonExpired
+	switch {
+	case !afterVerify.After(expiresAt):
+		if !accepted {
+			t.Errorf("Verify() with expiry %v returned before the expiry and did not accept the code: %+v, %v", expiry, result, err)
+		}
+	case beforeVerify.After(expiresAt):
+		if !expired {
+			t.Errorf("Verify() with expiry %v began after the expiry and did not report it: %+v, %v", expiry, result, err)
+		}
+		t.Logf("expiry %v: the machine took %v from Create to Verify; the expired answer was checked instead of the accepted one", expiry, elapsedSinceCreate)
+	default:
+		if !accepted && !expired {
+			t.Errorf("Verify() with expiry %v: %+v, %v; want the code accepted or the challenge reported as expired", expiry, result, err)
 		}
 	}
 }

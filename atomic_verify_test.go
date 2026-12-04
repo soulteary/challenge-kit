@@ -94,39 +94,35 @@ func TestVerify_ConcurrentWrongCode_AttemptsExact(t *testing.T) {
 
 	// Count committed negative outcomes, not calls: documented contention may
 	// return without spending an attempt. Never retry backend or other outcomes.
-	type outcome struct {
-		result  *VerifyResult
-		err     error
-		retries int
-	}
 	const n = 5
-	outcomes := make(chan outcome, n)
+	outcomes := make(chan wrongCodeOutcome, n)
 	var wg sync.WaitGroup
 	wg.Add(n)
 	for i := 0; i < n; i++ {
 		go func() {
 			defer wg.Done()
-			retries := 0
-			for {
-				result, err := manager.Verify(ctx, ch.ID, wrongCode, req.ClientIP)
-				if errors.Is(err, ErrLockUnavailable) && result != nil && result.Reason == ReasonLockContention {
-					retries++
-					select {
-					case <-ctx.Done():
-						outcomes <- outcome{err: ctx.Err(), retries: retries}
-						return
-					case <-time.After(10 * time.Millisecond):
-						continue
-					}
-				}
-				outcomes <- outcome{result: result, err: err, retries: retries}
-				return
-			}
+			outcomes <- verifyWrongCodeWithRetry(ctx, manager, ch.ID, wrongCode, req.ClientIP)
 		}()
 	}
 	wg.Wait()
 	close(outcomes)
-	invalid, locked, retries := 0, 0, 0
+	invalid, locked, retries := assertWrongCodeOutcomes(t, outcomes, n)
+	var persisted Challenge
+	if err := manager.cache.Get(ctx, ch.ID, &persisted); err != nil {
+		t.Fatalf("read committed challenge: %v", err)
+	}
+	if persisted.Attempts != cfg.MaxAttempts {
+		t.Fatalf("persisted attempts=%d, want %d", persisted.Attempts, cfg.MaxAttempts)
+	}
+	lockCount, err := redisClient.Exists(ctx, cfg.LockKeyPrefix+req.UserID).Result()
+	if err != nil || lockCount != 1 {
+		t.Fatalf("actual user lock count=%d err=%v, want 1", lockCount, err)
+	}
+	t.Logf("committed invalid=%d locked=%d; contention retries=%d; persisted attempts=%d", invalid, locked, retries, persisted.Attempts)
+}
+
+func assertWrongCodeOutcomes(t *testing.T, outcomes <-chan wrongCodeOutcome, n int) (invalid, locked, retries int) {
+	t.Helper()
 	for got := range outcomes {
 		retries += got.retries
 		if got.result == nil || got.result.OK || got.err == nil {
@@ -144,18 +140,30 @@ func TestVerify_ConcurrentWrongCode_AttemptsExact(t *testing.T) {
 	if invalid != n-1 || locked != 1 {
 		t.Fatalf("committed outcomes invalid=%d locked=%d, want %d and 1", invalid, locked, n-1)
 	}
-	var persisted Challenge
-	if err := manager.cache.Get(ctx, ch.ID, &persisted); err != nil {
-		t.Fatalf("read committed challenge: %v", err)
+	return invalid, locked, retries
+}
+
+type wrongCodeOutcome struct {
+	result  *VerifyResult
+	err     error
+	retries int
+}
+
+func verifyWrongCodeWithRetry(ctx context.Context, manager *Manager, challengeID, code, clientIP string) wrongCodeOutcome {
+	retries := 0
+	for {
+		result, err := manager.Verify(ctx, challengeID, code, clientIP)
+		if errors.Is(err, ErrLockUnavailable) && result != nil && result.Reason == ReasonLockContention {
+			retries++
+			select {
+			case <-ctx.Done():
+				return wrongCodeOutcome{err: ctx.Err(), retries: retries}
+			case <-time.After(10 * time.Millisecond):
+				continue
+			}
+		}
+		return wrongCodeOutcome{result: result, err: err, retries: retries}
 	}
-	if persisted.Attempts != cfg.MaxAttempts {
-		t.Fatalf("persisted attempts=%d, want %d", persisted.Attempts, cfg.MaxAttempts)
-	}
-	lockCount, err := redisClient.Exists(ctx, cfg.LockKeyPrefix+req.UserID).Result()
-	if err != nil || lockCount != 1 {
-		t.Fatalf("actual user lock count=%d err=%v, want 1", lockCount, err)
-	}
-	t.Logf("committed invalid=%d locked=%d; contention retries=%d; persisted attempts=%d", invalid, locked, retries, persisted.Attempts)
 }
 
 // TestVerify_BackendDown_FailsClosed proves that when Redis is unavailable,
