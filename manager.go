@@ -373,6 +373,10 @@ func (m *Manager) verifyLocked(ctx context.Context, challengeID, code string, op
 		return m.recordIncorrectCode(ctx, challengeID, snapshot, &challenge)
 	}
 
+	return m.consumeVerifiedChallenge(ctx, challengeID, snapshot, &challenge)
+}
+
+func (m *Manager) consumeVerifiedChallenge(ctx context.Context, challengeID, snapshot string, challenge *Challenge) (*VerifyResult, error) {
 	// Success: consume the challenge (one-time use). The delete MUST succeed
 	// before we report OK, otherwise a second correct request could also
 	// succeed. Fail closed if the delete fails.
@@ -383,7 +387,7 @@ func (m *Manager) verifyLocked(ctx context.Context, challengeID, code string, op
 		return verificationMutationFailure(err)
 	}
 
-	return &VerifyResult{OK: true, Challenge: &challenge}, nil
+	return &VerifyResult{OK: true, Challenge: challenge}, nil
 }
 
 // undecidedCodeResult maps a verifyCode error to a result. In both cases
