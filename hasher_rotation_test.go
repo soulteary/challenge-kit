@@ -91,7 +91,7 @@ func TestHMACCodeHasherWithPrevious_VerifiesEveryKey(t *testing.T) {
 	}
 }
 
-func TestNewHMACCodeHasherWithPrevious_Keys(t *testing.T) {
+func TestHMACRotationRejectsShortKeys(t *testing.T) {
 	key := testHMACKey()
 	for _, n := range []int{0, 1, 16, HMACCodeHasherMinKeyLen - 1} {
 		if h, err := NewHMACCodeHasherWithPrevious(make([]byte, n), testHMACKeyN(0xb0)); err == nil || h != nil {
@@ -108,6 +108,11 @@ func TestNewHMACCodeHasherWithPrevious_Keys(t *testing.T) {
 		t.Error("a nil previous key was accepted")
 	}
 
+}
+
+func TestHMACRotationBoundsPreviousKeys(t *testing.T) {
+	key := testHMACKey()
+
 	previous := make([][]byte, HMACCodeHasherMaxPreviousKeys+1)
 	for i := range previous {
 		previous[i] = testHMACKeyN(byte(0xa0 + i))
@@ -119,6 +124,11 @@ func TestNewHMACCodeHasherWithPrevious_Keys(t *testing.T) {
 		t.Errorf("%d previous keys were accepted", len(previous))
 	}
 
+}
+
+func TestHMACRotationDeduplicatesKeys(t *testing.T) {
+	key := testHMACKey()
+
 	// Duplicates are accepted and add no key.
 	h, err := NewHMACCodeHasherWithPrevious(key, key, testHMACKeyN(0xb0), testHMACKeyN(0xb0))
 	if err != nil {
@@ -127,6 +137,11 @@ func TestNewHMACCodeHasherWithPrevious_Keys(t *testing.T) {
 	if got := len(h.(*hmacCodeHasher).previous); got != 1 {
 		t.Errorf("previous keys kept = %d, want 1", got)
 	}
+
+}
+
+func TestHMACRotationCopiesPreviousKeys(t *testing.T) {
+	key := testHMACKey()
 
 	// Previous keys are copied.
 	ctx := context.Background()

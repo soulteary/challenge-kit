@@ -32,15 +32,7 @@ func TestStrictChallengesRequireActivationAndPreserveLifetime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ch.ActivationState != ActivationPending {
-		t.Fatalf("state=%s", ch.ActivationState)
-	}
-	for _, manager := range []*Manager{m, NewManager(rc, Config{ChallengeKeyPrefix: cfg.ChallengeKeyPrefix})} {
-		result, err := manager.Verify(ctx, ch.ID, code, "")
-		if err == nil || result.OK || result.Reason != ReasonNotActive {
-			t.Fatalf("pending verify=%+v,%v", result, err)
-		}
-	}
+	assertPendingActivation(t, ctx, ch, code, m, NewManager(rc, Config{ChallengeKeyPrefix: cfg.ChallengeKeyPrefix}))
 	mr.FastForward(time.Second)
 	wantTTL := mr.TTL(cfg.ChallengeKeyPrefix + ch.ID)
 	if _, err := m.SwapActive(ctx, ch); err != nil {
@@ -49,16 +41,7 @@ func TestStrictChallengesRequireActivationAndPreserveLifetime(t *testing.T) {
 	if ch.ActivationState != ActivationActive || mr.TTL(cfg.ChallengeKeyPrefix+ch.ID) != wantTTL || mr.TTL(m.strictActiveIndexKey(ch)) != wantTTL {
 		t.Fatal("activation changed state or extended lifetime")
 	}
-	previous, err := m.SwapActive(ctx, ch)
-	if err != nil || previous != "" {
-		t.Fatalf("activation retry returned replacement=%q,error=%v", previous, err)
-	}
-	// Consumers may revoke any non-empty previousID. A retry must not name itself.
-	if previous != "" {
-		if err := m.Revoke(ctx, previous); err != nil {
-			t.Fatal(err)
-		}
-	}
+	assertActivationRetry(t, ctx, m, ch)
 	if err := m.RevokePending(ctx, ch.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -74,6 +57,33 @@ func TestStrictChallengesRequireActivationAndPreserveLifetime(t *testing.T) {
 	}
 }
 
+func assertPendingActivation(t *testing.T, ctx context.Context, ch *Challenge, code string, managers ...*Manager) {
+	t.Helper()
+	if ch.ActivationState != ActivationPending {
+		t.Fatalf("state=%s", ch.ActivationState)
+	}
+	for _, manager := range managers {
+		result, err := manager.Verify(ctx, ch.ID, code, "")
+		if err == nil || result.OK || result.Reason != ReasonNotActive {
+			t.Fatalf("pending verify=%+v,%v", result, err)
+		}
+	}
+}
+
+func assertActivationRetry(t *testing.T, ctx context.Context, m *Manager, ch *Challenge) {
+	t.Helper()
+	previous, err := m.SwapActive(ctx, ch)
+	if err != nil || previous != "" {
+		t.Fatalf("activation retry returned replacement=%q,error=%v", previous, err)
+	}
+	// Consumers may revoke any non-empty previousID. A retry must not name itself.
+	if previous != "" {
+		if err := m.Revoke(ctx, previous); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestStrictCompatibilityAndNamespaces(t *testing.T) {
 	mr, rc := setupMiniRedis(t)
 	defer mr.Close()
@@ -84,14 +94,7 @@ func TestStrictCompatibilityAndNamespaces(t *testing.T) {
 	if strings.HasPrefix(strict.config.ChallengeKeyPrefix, legacy.config.ChallengeKeyPrefix) {
 		t.Fatal("strict prefix can be reached by a legacy suffix alias")
 	}
-	old, oldCode, err := legacy.Create(ctx, activationRequest())
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := legacy.Verify(ctx, old.ID, oldCode, "")
-	if err != nil || !result.OK {
-		t.Fatal("default Create-to-Verify changed")
-	}
+	assertLegacyVerification(t, ctx, legacy)
 	ch, code, err := strict.Create(ctx, activationRequest())
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +104,7 @@ func TestStrictCompatibilityAndNamespaces(t *testing.T) {
 			t.Fatalf("legacy key alias %q reached strict storage: %v", id, err)
 		}
 	}
-	result, err = legacy.Verify(ctx, ch.ID, code, "")
+	result, err := legacy.Verify(ctx, ch.ID, code, "")
 	if err == nil || result.OK || result.Reason != ReasonExpired {
 		t.Fatal("old namespace can read strict record")
 	}
@@ -128,6 +131,18 @@ func TestStrictCompatibilityAndNamespaces(t *testing.T) {
 	}
 	if err := strict.RevokePending(ctx, ch.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func assertLegacyVerification(t *testing.T, ctx context.Context, legacy *Manager) {
+	t.Helper()
+	old, oldCode, err := legacy.Create(ctx, activationRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := legacy.Verify(ctx, old.ID, oldCode, "")
+	if err != nil || !result.OK {
+		t.Fatal("default Create-to-Verify changed")
 	}
 }
 
