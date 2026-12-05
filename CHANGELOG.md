@@ -10,6 +10,13 @@ also change the module path. The current one is
 
 ## [Unreleased]
 
+## [1.14.2] - 2026-12-05
+
+### Changed
+
+- Update `go-redis/v9` to v9.24.1 and the test Redis server, `miniredis/v2`, to v2.41.0.
+- Simplify challenge validation and consumption, with regression tests for activation and key rotation.
+
 ## [1.14.1] - 2026-11-25
 
 ### Dependencies
@@ -391,7 +398,8 @@ and what each one requires of a caller.
 
 v1.0.0 through v1.6.0 predate this file; see the commit history.
 
-[Unreleased]: https://github.com/soulteary/challenge-kit/compare/v1.14.1...HEAD
+[Unreleased]: https://github.com/soulteary/challenge-kit/compare/v1.14.2...HEAD
+[1.14.2]: https://github.com/soulteary/challenge-kit/compare/v1.14.1...v1.14.2
 [1.14.1]: https://github.com/soulteary/challenge-kit/compare/v1.14.0...v1.14.1
 [1.14.0]: https://github.com/soulteary/challenge-kit/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/soulteary/challenge-kit/compare/v1.12.0...v1.13.0
