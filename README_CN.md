@@ -24,7 +24,7 @@
 
 ## 要求
 
-- **Go 1.27.4+**（`go.mod` 声明 `go 1.27.4`）
+- **Go 1.27.5+**（`go.mod` 声明 `go 1.27.5`）
 - Redis，通过 `github.com/redis/go-redis/v9` —— 单机、Sentinel、Cluster 或 Ring
 - `github.com/soulteary/secure-kit/v2`
 
